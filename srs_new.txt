@@ -1,0 +1,1983 @@
+AttendX
+Smart Employee Attendance Management System
+SOFTWARE REQUIREMENTS SPECIFICATION (SRS)
+Frontend & Backend | Merged v2.0
+Field
+Value
+Client
+Kairox
+ AI Technology
+Prepared By
+Kairox
+ AI Technology
+Document Type
+Software Requirements Specification (SRS) — Merged
+Document ID
+ATTENDX-SRS-MERGED-001
+Version
+v2.0 — 
+ 
+Updated
+Scope
+Frontend (React) + Backend (Node.js / Express)
+Deployment
+Frontend: Vercel | Backend: Render 
+Classification
+Confidential — Do not distribute outside the project team
+DOCUMENT STRUCTURE: This document is structured in five parts: (I) Project Requirements; (II) Frontend Technical Specification; (III) Backend Technical Specification; (IV) Application Workflow; (V) Deployment & Evaluation. Part VI covers post-v1.0 updates.
+PART I — PROJECT REQUIREMENTS
+1. Purpose & Scope
+1.1 Purpose
+AttendX
+ is a production-ready, browser-based Employee Attendance Management System commissioned for 
+Kairox
+ AI Technology. The system replaces manual attendance records with a fully digital, GPS-verified, and photo-authenticated workflow that eliminates buddy punching, time fraud, and inaccurate overtime tracking.
+The system serves two distinct user groups: employees who log their own daily attendance, and administrator(s) who monitor and manage all records. Every check-in and check-out event is authenticated using real-time GPS location data and a selfie photograph, ensuring only personnel physically present at the registered office location can mark attendance.
+1.2 Project Scope
+#
+Capability
+Status
+1
+Secure role-based login system (Employee x3, Admin x1, CEO x1)
+In Scope
+2
+GPS-verified, camera-authenticated check-in and check-out
+In Scope
+3
+Automatic Normal Hours (cap 9 h/day) and Overtime calculation
+In Scope
+4
+Monthly progress tracking against a 180-hour target per employee
+In Scope
+5
+Employee dashboard with real-time daily attendance cards
+In Scope
+6
+Admin dashboard with all employees combined, photo thumbnails, hour breakdowns
+In Scope
+7
+Break management — pause and resume shift (first 80 mins free)
+In Scope
+8
+Leave management module — apply, approve, reject, cancel
+In Scope
+9
+Group chat module for internal team communication
+In Scope
+10
+Real-time notification system for key events
+In Scope
+11
+Task management module with deadline extension requests
+In Scope
+12
+Screenshot surveillance during active shifts
+In Scope
+1
+3
+Full-stack live deployment (Vercel + Render + Supabase)
+Mandatory
+1
+4
+Mobile-responsive UI
+In Scope
+2. Users & Roles
+Role
+Accounts
+Primary Responsibilities
+Access Level
+Employee
+User 1, User 2, User 3
+Daily check-in / check-out, view own records, apply for leave, group chat, tasks
+Own data only
+Admin
+Admin x1
+View all records, correct errors, manage users, monitor leaves, group chat, assign tasks, view screenshots
+All employee data
+CEO
+CEO x1
+All admin visibility plus exclusive authority to approve or reject leave requests and task extension requests
+Full system access
+3. Functional Requirements
+The following requirements define mandatory system behaviour. Each is assigned a unique identifier for traceability throughout the project.
+REQ-01  Authentication & Session Management
+The /login route must be the only publicly accessible route.
+All other routes must redirect unauthenticated users to /login.
+On successful login, the backend returns a JWT token. The frontend stores it and sends it as a Bearer token in all subsequent API requests.
+Login response includes a bootstrap object: { 
+access_token
+, 
+refresh_token
+, user, bootstrap: { 
+today_attendance
+, 
+monthly_summary
+, 
+unread_notifs
+, 
+pending_leaves
+, month } }. Frontend uses bootstrap data for immediate dashboard render.
+On page refresh, the system silently re-validates the token via GET /
+api
+/auth/me and restores session state, or redirects to /login if token is expired or invalid.
+First-login accounts must force a password reset before the dashboard loads.
+Role-based access must be enforced at both the frontend routing layer and every backend API endpoint.
+Auth middleware uses .
+maybeSingle
+() with 3-attempt retry loop (300 
+ms
+ apart) to handle Supabase connection pool replication lag after account creation.
+REQ-02  GPS Geofencing — Strict Requirement
+STRICT: No check-in or check-out is permitted without a valid GPS fix within 100 metres of the registered office. The Haversine formula must be used.
+The app must call 
+navigator.geolocation.getCurrentPosition
+() automatically when the Attendance page loads.
+If the browser denies GPS permission: display a clear error and block all attendance actions.
+If distance from office anchor > 100 metres: display error and block check-in / check-out.
+GPS coordinates (
+lat
+, 
+lng
+) at both check-in and check-out must be saved to the database.
+Office GPS anchor: Lat 13.104026, 
+Lng
+ 80.250346 (hardcoded in 
+attendanceController
+).
+REQ-03  Camera Photo Capture — Strict Requirement
+STRICT: A selfie photograph is mandatory for both check-in and check-out. No photo = no attendance record.
+Use the front-facing camera (
+facingMode
+: user) via 
+navigator.mediaDevices.getUserMedia
+().
+Display a live video preview. Provide a Capture button that takes a snapshot to a canvas element.
+Frontend uploads the captured image directly to ImageKit using auth params from GET /
+api
+/
+imagekit
+/auth.
+The resulting CDN URL is sent as { 
+photo_url
+ } in a JSON body to the attendance endpoint. No multipart/form-data.
+Admin must be able to click any photo thumbnail to view it full-size.
+REQ-04  Check-In Process
+Step
+Actor
+Action
+1
+System
+GPS requested automatically when Attendance page opens.
+2
+System
+Haversine distance computed. If > 100 m, error shown and process stops.
+3
+Employee
+Front camera activates. Live video preview shown. Employee clicks Capture.
+4
+Frontend
+Image uploaded directly to ImageKit. CDN URL received.
+5
+Frontend
+POST /
+api
+/attendance/
+checkin
+ with JSON: { 
+photo_url
+, 
+lat
+, 
+lng
+ }.
+6
+Backend
+Creates attendance record: 
+check_in_time
+, 
+check_in_photo_url
+, GPS coords.
+7
+Frontend
+Status badge updates to Present. Monthly totals refresh live.
+REQ-05  Check-Out Process
+Step
+Actor
+Action
+1
+System
+GPS re-acquired. Haversine check repeated. Employee must still be within 100 m.
+2
+Employee
+Front camera activated for check-out selfie. Employee captures photo.
+3
+Frontend
+Image uploaded to ImageKit. CDN URL received.
+4
+Frontend
+POST /
+api
+/attendance/checkout with JSON: { 
+photo_url
+, 
+lat
+, 
+lng
+ }.
+5
+Backend
+hoursService.js computes hours: 
+break_allowance
+=80 min, 
+normal_hours
+=MIN(net,9), overtime=MAX(0,net-9).
+6
+Backend
+Writes 
+check_out_time
+, 
+check_out_photo_url
+, GPS coords, and all four hour columns to DB.
+7
+Frontend
+Shows hours summary. Monthly totals update live.
+HOURS FORMULA: Break allowance = 80 min (free). Net worked = total - MAX(0, 
+break_minutes
+ - 80). Normal Hours = MIN(net, 9.00) | Overtime = MAX(0, net - 9.00) | Monthly target = 180 hours.
+REQ-06  Break Management
+Employees may pause their shift at any time by starting a break.
+No GPS or photo verification is required for break start or end.
+The first 80 minutes of daily breaks are free (count as work time). Only break time beyond 80 minutes is deducted from working hours.
+The attendance status badge changes to On Break (orange) when a break is active.
+Multiple breaks per day are permitted. All are summed; deduction applies only to total beyond 80 minutes.
+Hours are recalculated at checkout by hoursService.js. No DB triggers or GENERATED columns.
+REQ-07  Employee Dashboard
+Route: / (authenticated employee).
+Left sidebar must display running monthly totals: Normal Hours / 180 h target (progress bar), Overtime, Total Hours.
+Main area must display one card per working day in reverse chronological order.
+Each daily card must show: check-in time + photo thumbnail, check-out time + photo thumbnail, Normal Hours, Overtime, Total Hours for that day.
+All totals must update live on every check-in and check-out event without a page refresh.
+REQ-08  Admin Dashboard
+Route: / (authenticated admin) and /attendance/manage.
+Admin sees a combined view of all employees on a single screen.
+Summary panel: employees present today, employees absent today, total monthly hours across all employees.
+Per-employee daily cards show: check-in/out times, photos (clickable for full-size), Normal Hours, Overtime.
+Admin can filter records by employee and by month.
+Admin can override any attendance record (edit times, correct status).
+REQ-09  Leave Management
+Leave types: Paid Leave (deducts from 15-day annual balance), Sick Leave, Casual Leave, Emergency Leave (no balance deduction).
+CEO is the only role that can approve or reject leave requests.
+Admin can view all leave requests but cannot approve or reject.
+Employees can cancel their own pending leave requests before a decision is made.
+The number of working days (Mon-Fri) in the leave date range is calculated and stored automatically.
+Approved Paid Leave deducts from the employee's 
+paid_leaves_used
+ balance via 
+increment_paid_leaves_used
+() RPC.
+REQ-10  Group Chat
+All authenticated users (Employee, Admin, CEO) share a single company-wide group chat room.
+New messages appear in real time for all connected users via Supabase Realtime.
+Users may delete their own messages (soft delete). Admin and CEO may delete any message.
+Message history is paginated to prevent large payloads.
+REQ-11  Notifications
+The notification bell in the sidebar displays the unread count badge.
+Notification triggers: employee applies for leave (Admin + CEO notified); CEO approves/rejects leave (employee notified); task assigned or updated.
+Notification types: leave | leave-update | attendance-alert | system | task.
+New notifications are delivered in real time via Supabase Realtime — no polling.
+REQ-12  Task Management
+Admin and CEO can create tasks and assign them to any employee.
+Employees can create tasks for themselves only.
+Tasks have priority (Low / Medium / High), status (pending / 
+in_progress
+ / completed), and a deadline.
+Employees can request a deadline extension (one pending extension per task at a time).
+CEO reviews extension requests: approve or reject with a reason. Extension status stored in 
+ext
+_* columns on the tasks table.
+Task notifications delivered in real time.
+REQ-13  Screenshot Surveillance
+Employees must grant screen recording permission on login.
+Random screenshots are captured every 30-60 minutes during an active shift.
+Frontend uploads the captured frame directly to ImageKit and sends the CDN URL to POST /
+api
+/screenshots.
+Backend blocks saves if employee is not currently checked in or has already checked out.
+Screenshots are automatically deleted after 90 days by a nightly 
+cron
+ job.
+Only Admin and CEO can view screenshots.
+4. Non-Functional Requirements
+ID
+Category
+Requirement
+NFR-01
+Security
+JWT tokens must never be stored in plain text. Service-role keys must never be exposed to the frontend. HTTPS mandatory in production.
+NFR-02
+Performance
+Dashboard must load within 2 seconds on standard broadband. Attendance history must be paginated (max 31 records per request).
+NFR-03
+Availability
+System must be live and accessible from any device via a public URL. Local-only submissions are disqualified.
+NFR-04
+Data Integrity
+Hour calculations (
+normal_hours
+, 
+overtime_hours
+, 
+total_hours
+, 
+raw_hours
+) are computed by hoursService.js at checkout and written explicitly to DB. No GENERATED columns. No DB triggers for hours.
+NFR-05
+Compatibility
+Must function on Chrome, Firefox, and Safari. GPS and camera APIs require HTTPS in production browsers.
+NFR-06
+Photo Storage
+All check-in, check-out, and profile photos are uploaded by the frontend directly to ImageKit. Backend receives and stores only the CDN URL string. No binary data in DB.
+NFR-07
+Access Control
+Row Level Security (RLS) enabled on all Supabase tables. DB-level policies serve as last line of defence.
+NFR-08
+Scalability
+Architecture must support adding more employees without schema changes. Role assignments are data-driven, not hardcoded.
+NFR-09
+Timezone
+All server-side date evaluation uses Asia/Kolkata (IST) via 
+Intl.DateTimeFormat
+('
+en
+-CA', { 
+timeZone
+: 'Asia/Kolkata' }).
+PART II — FRONTEND TECHNICAL SPECIFICATION
+5. Frontend Technology Stack
+Technology
+Version / Detail
+Purpose in 
+AttendX
+React.js
+v18.2.0
+Core UI framework — component tree, state, lifecycle management
+React Router DOM
+v6.22.0
+Client-side routing — /login, /, /attendance, /attendance/manage, /chat, /profile, /leaves, /tasks, /screenshots, /chatbot
+Context API
+Built-in React
+Global state management — 
+AppContext
+ stores auth, attendance, chat, leave, notification, task state
+@supabase/supabase-js
+v2.43.0
+Auth client, DB queries, Realtime subscriptions for chat and notifications
+Browser Geolocation API
+Native Web API
+Real-time GPS coordinates for check-in / check-out geofencing
+MediaDevices
+ API
+Native Web API
+Front-camera access to capture selfie photos during check-in and check-out
+ImageKit (frontend)
+Direct upload
+Frontend uploads photos directly to ImageKit using auth params from backend. No multipart form data sent to backend.
+Fetch API
+Native Web API
+HTTP client — all REST calls via a centralised api.js utility
+CSS Modules / Custom CSS
+Per-page .
+css
+ files
+Component-scoped styling — each page has a dedicated stylesheet
+CSS Variables
+global.css
+Design tokens — colours, spacing, typography in one file
+React Scripts (CRA)
+5.0.1
+Build tool, dev server, bundler
+6. Frontend File Structure
+ff/
+├── .env
+├── .
+gitattributes
+├── .
+gitignore
+├── .
+vercel
+/
+│   ├── README.txt
+│   └── 
+project.json
+├── README.md
+├── 
+package.json
+├── package-
+lock.json
+├── public/
+│   └── index.html
+├── 
+src
+/
+│   ├── App.js
+│   ├── index.js
+│   ├── components/
+│   │   ├── Sidebar.js
+│   │   └── Sidebar.css
+│   ├── context/
+│   │   └── AppContext.js
+│   ├── pages/
+│   │   ├── AdminAttendancePage.js / .
+css
+│   │   ├── AttendancePage.js / .
+css
+│   │   ├── GroupChatPage.js / .
+css
+│   │   ├── HomePage.js / .
+css
+│   │   ├── LeavePage.js / .
+css
+│   │   ├── LoginPage.js / .
+css
+│   │   ├── ProfilePage.js / .
+css
+│   │   └── TasksPage.js
+│   ├── styles/
+│   │   └── global.css
+│   └── utils/
+│       ├── api.js
+│       └── mockData.js
+└── 
+attendx
+-final/          ← duplicate/nested copy of the project
+    ├── (same structure as above)
+    └── 
+node_modules
+/       ← has its own 
+node_modules
+PART III — BACKEND TECHNICAL SPECIFICATION
+7. Backend Technology Stack
+Layer
+Technology
+Version
+Purpose
+Runtime
+Node.js
+v18+ LTS
+Server-side JavaScript runtime
+Framework
+Express.js
+v4.19.2
+HTTP routing, middleware, request handling
+Database
+Supabase (PostgreSQL)
+15
+Persistent storage, RLS, Auth, Realtime
+Auth
+Supabase Auth
+v2.43.0 SDK
+JWT issuance, verification, session management
+Photo Storage
+ImageKit SDK
+v5.2.0
+Auth param generation for frontend direct uploads; CDN URL storage only
+Realtime
+Supabase Realtime
+v2.43.0 SDK
+Live push to chat and notifications tables
+Date Utility
+date-
+fns
+v3.6.0
+Working-day calculation for leave duration, IST 
+timezone
+ handling
+Scheduler
+node-
+cron
+v3.0.3
+Nightly job to auto-mark absent records; 90-day screenshot cleanup
+Security
+Helmet
+v7.1.0
+HTTP security headers
+Rate Limiting
+express-rate-limit
+v7.3.1
+Brute-force protection on auth routes
+CORS
+cors
+v2.8.5
+Restrict requests to the frontend origin
+NOTE: 
+multer
+ has been removed from the project. Photo uploads are handled by the frontend directly via ImageKit. All attendance and profile photo endpoints accept a JSON body with { 
+photo_url
+ }.
+8. Backend File Structure
+attendx
+-backend/
+├── .
+dockerignore
+                 
+├── .env                          
+├── .
+gitignore
+                    
+├── attendx_chatbot_all_files.txt 
+├── 
+ATTENDX_DATABASE.sql
+          
+├── 
+ATTENDX_RPC.sql
+               
+├── 
+Dockerfile
+                    
+├── firebase-
+adminsdk.json
+        
+├── package-
+lock.json
+             
+├── 
+package.json
+                  
+└── README.md                     
+    │
+└── 
+src
+/
+    ├── firebaseClient.js         
+    ├── imagekitClient.js         
+    ├── server.js                 
+    ├── supabaseClient.js         
+    │
+    ├── controllers/              
+    │   ├── attendanceController.js
+    │   ├── authController.js
+    │   ├── chatbotController.js
+    │   ├── chatController.js
+    │   ├── dashboardController.js
+    │   ├── leaveController.js
+    │   ├── notificationController.js
+    │   ├── screenshotController.js
+    │   ├── taskController.js
+    │   └── userController.js
+    │
+    ├── jobs/                     
+    │   ├── deleteOldScreenshots.js 
+    │   └── markAbsent.js         
+    │
+    ├── middleware/               
+    │   ├── auth.js               
+    │   └── requireRole.js        
+    │
+    ├── routes/                   
+    │   ├── attendanceRoutes.js
+    │   ├── authRoutes.js
+    │   ├── chatbotRoutes.js
+    │   ├── chatRoutes.js
+    │   ├── dashboardRoutes.js
+    │   ├── imagekitRoutes.js
+    │   ├── leaveRoutes.js
+    │   ├── notificationRoutes.js
+    │   ├── screenshotRoutes.js
+    │   ├── taskRoutes.js
+    │   └── userRoutes.js
+    │
+    └── services/                 
+        ├── hoursService.js       
+        ├── leaveService.js       
+        ├── notifService.js       
+        └── reportService.js      
+9. Database Schema
+Table
+Primary Key
+Key Fields
+Notes
+users
+UUID (FK -> 
+auth.users
+)
+name, email, role, designation, department, phone, 
+join_date
+, 
+avatar_initials
+, 
+profile_photo_url
+, 
+paid_leaves_total
+ (default 15), 
+paid_leaves_used
+, 
+monthly_salary
+, 
+must_reset_password
+, 
+is_active
+Role 
+enum
+: employee | admin | 
+ceo
+attendance
+UUID
+user_id
+, date, 
+check_in_time
+, 
+check_in_photo_url
+, 
+check_in_lat
+/
+lng
+, 
+check_out_time
+, 
+check_out_photo_url
+, 
+check_out_lat
+/
+lng
+, 
+break_minutes
+, 
+break_allowance_minutes
+ (default 80), status, 
+raw_hours
+, 
+normal_hours
+, 
+overtime_hours
+, 
+total_hours
+All hour columns are plain NUMERIC — written by 
+hoursService.js at checkout. No GENERATED columns.
+breaks
+UUID
+attendance_id
+, 
+break_start
+, 
+break_end
+No trigger. 
+hoursService
+ reads all rows at checkout to sum 
+break_minutes
+.
+leaves
+UUID
+user_id
+, type, reason, 
+from_date
+, 
+to_date
+, days, status, 
+applied_on
+, 
+reviewed_by
+, 
+reviewed_at
+Status 
+enum
+: pending | approved | rejected. Type: Paid Leave | Sick Leave | Casual Leave | Emergency Leave
+messages
+UUID
+user_id
+, text, 
+is_deleted
+, 
+sent_at
+Realtime enabled. Soft delete only.
+notifications
+UUID
+user_id
+, text, type, 
+is_read
+, 
+triggered_by
+, 
+reference_id
+Realtime enabled. Types: leave | leave-update | attendance-alert | system | task
+tasks
+UUID
+title, description, 
+assigned_to
+, 
+created_by
+, priority, status, deadline, 
+completed_at
+, 
+ext_status
+, 
+ext_reason
+, 
+requested_deadline
+, 
+ext_reviewed_by
+, 
+ext_reviewed_at
+ext
+_* columns handle deadline extension requests in-table. One pending extension per task.
+screenshots
+UUID
+user_id
+, 
+attendance_id
+, 
+url
+, 
+taken_at
+, date
+Deleted after 90 days by 
+cron
+. Admin/CEO view only.
+DB Functions
+fn_update_updated_at
+() — trigger function for 
+updated_at
+ columns
+get_auth_role
+() — STABLE SECURITY DEFINER, prevents RLS recursion
+increment_paid_leaves_used
+(
+p_user_id
+, 
+p_days
+) — SECURITY DEFINER RPC, called atomically on leave approval
+10. API Endpoints Reference
+All protected routes require the Authorization: Bearer <
+jwt_token
+> header. The backend uses the Supabase 
+service_role
+ key and bypasses RLS. Client-facing RLS policies are enforced at the database layer.
+10.1 Authentication
+Method
+Endpoint
+Access
+Description
+POST
+/
+api
+/auth/login
+Public
+Login with email + password. Returns JWT + bootstrap object.
+POST
+/
+api
+/auth/logout
+Authenticated
+Invalidate session
+GET
+/
+api
+/auth/me
+Authenticated
+Validate token + return current user object
+PATCH
+/
+api
+/auth/reset-password
+Authenticated
+Change own password, clears 
+must_reset_password
+ flag
+POST
+/
+api
+/auth/forgot-password
+Public
+Trigger password reset email
+POST
+/
+api
+/auth/confirm-reset
+Public
+Confirm password reset with token
+10.2 Users
+Method
+Endpoint
+Access
+Description
+GET
+/
+api
+/users
+Admin | CEO
+List all active users
+POST
+/
+api
+/users
+Admin | CEO
+Create new user via Supabase Auth + users table
+GET
+/
+api
+/users/:id
+Self | Admin | CEO
+Get user profile (salary hidden for employees)
+PUT
+/
+api
+/users/:id
+Self (limited) | Admin | CEO
+Update profile fields
+DELETE
+/
+api
+/users/:id
+Admin | CEO
+Soft deactivate (
+is_active
+ = false) + invalidate sessions
+PATCH
+/
+api
+/users/me/profile-photo
+Authenticated
+Update own profile photo URL (JSON: { 
+photo_url
+ })
+10.3 Attendance
+Method
+Endpoint
+Access
+Description
+POST
+/
+api
+/attendance/
+checkin
+Employee
+Check in — JSON body: { 
+photo_url
+, 
+lat
+, 
+lng
+ }
+POST
+/
+api
+/attendance/checkout
+Employee
+Check out — JSON body: { 
+photo_url
+, 
+lat
+, 
+lng
+ }
+POST
+/
+api
+/attendance/break/start
+Employee
+Start a break
+POST
+/
+api
+/attendance/break/end
+Employee
+End a break; 
+hoursService
+ will recalculate at checkout
+GET
+/
+api
+/attendance/today
+Authenticated
+Current user's today record
+GET
+/
+api
+/attendance/summary
+Authenticated
+Monthly summary (?month=YYYY-MM, ?
+user_id
+=)
+GET
+/
+api
+/attendance/history
+Employee
+Paginated daily history (?month=YYYY-MM, ?page=, ?limit=)
+GET
+/
+api
+/attendance/all
+Admin | CEO
+All employees' status today
+GET
+/
+api
+/attendance/report
+Admin | CEO
+Monthly report (?month=YYYY-MM, ?
+user_id
+=)
+PATCH
+/
+api
+/attendance/:id
+Admin | CEO
+Manual override of any attendance record
+10.4 Leaves, Chat, Notifications, Dashboard
+Method
+Endpoint
+Access
+Description
+POST
+/
+api
+/leaves
+Authenticated
+Apply for leave; triggers Admin + CEO notification
+GET
+/
+api
+/leaves
+Auth (own/all)
+List leaves; employee sees own, admin/CEO sees all
+GET
+/
+api
+/leaves/:id
+Self | Admin | CEO
+Get leave detail
+PATCH
+/
+api
+/leaves/:id/approve
+CEO only
+Approve; increments 
+paid_leaves_used
+PATCH
+/
+api
+/leaves/:id/reject
+CEO only
+Reject leave request
+DELETE
+/
+api
+/leaves/:id
+Own + pending
+Cancel own pending leave request
+GET
+/
+api
+/chat/messages
+Authenticated
+Paginated messages (?page=1&limit=50)
+POST
+/
+api
+/chat/messages
+Authenticated
+Send message; Realtime broadcasts to all
+DELETE
+/
+api
+/chat/messages/:id
+Self | Admin | CEO
+Soft-delete message
+GET
+/
+api
+/notifications
+Authenticated
+Own notifications with 
+unread_count
+PATCH
+/
+api
+/notifications/read-all
+Authenticated
+Mark all as read
+PATCH
+/
+api
+/notifications/:id/read
+Authenticated
+Mark one as read
+GET
+/
+api
+/dashboard/me
+Authenticated
+Own monthly stats, today's record, leave balance
+GET
+/
+api
+/dashboard/overview
+Admin | CEO
+Company-wide: present/absent today, pending leaves, monthly totals
+10.5 ImageKit, Tasks, Screenshots, Chatbot
+Method
+Endpoint
+Access
+Description
+GET
+/
+api
+/
+imagekit
+/auth
+Authenticated
+Returns ImageKit auth params for frontend direct upload
+POST
+/
+api
+/tasks
+Authenticated
+Create task (employees: self-assign only)
+GET
+/
+api
+/tasks
+Authenticated
+List tasks (role-scoped)
+GET
+/
+api
+/tasks/:id
+Self | Admin | CEO
+Get task detail
+PATCH
+/
+api
+/tasks/:id
+Admin | CEO
+Update task
+DELETE
+/
+api
+/tasks/:id
+Admin | CEO
+Delete task
+PATCH
+/
+api
+/tasks/:id/complete
+Assigned employee
+Mark task as completed
+POST
+/
+api
+/tasks/:id/extend
+Assigned employee
+Request deadline extension
+PATCH
+/
+api
+/tasks/:id/extension-approval
+CEO only
+Approve or reject extension request
+POST
+/
+api
+/screenshots
+Employee
+Save screenshot URL (blocked if not checked in)
+GET
+/
+api
+/screenshots
+Admin | CEO
+View screenshots (?
+user_id
+=, ?date=)
+GET
+/
+api
+/screenshots/summary
+Admin | CEO
+Screenshot count summary per employee
+11. Role Permission Matrix
+Action
+Employee
+Admin
+CEO
+Check In / Check Out / Break
+Yes
+No
+No
+View own attendance & profile
+Yes
+Yes
+Yes
+View all employees' attendance
+No
+Yes
+Yes
+Edit / override attendance records
+No
+Yes
+Yes
+Apply for leave
+Yes
+Yes
+Yes
+View own leave requests only
+Yes
+No
+No
+View ALL leave requests
+No
+Yes
+Yes
+Approve / Reject leave
+No
+No
+CEO only
+Cancel own pending leave
+Yes
+Yes
+Yes
+Group chat (read + send)
+Yes
+Yes
+Yes
+Delete any chat message
+No
+Yes
+Yes
+Receive leave-applied notification
+No
+Yes
+Yes
+Receive leave-status notification
+Yes
+No
+No
+Create / deactivate user accounts
+No
+Yes
+Yes
+View salary & payroll (own)
+Yes
+Yes
+Yes
+View salary & payroll (any user)
+No
+Yes
+Yes
+Dashboard company-wide stats
+No
+Yes
+Yes
+Create tasks for others
+No
+Yes
+Yes
+Create tasks for self
+Yes
+Yes
+Yes
+Approve/Reject task extension
+No
+No
+CEO only
+View screenshots
+No
+Yes
+Yes
+PART IV — APPLICATION WORKFLOW
+This section describes end-to-end flows for each major system operation. Flows are technology-agnostic — they describe the sequence of events, not the implementation details.
+WF-01 | Account Creation & First Login
+Step
+Actor
+Action
+1
+Admin / CEO
+Admin fills Create Employee form: name, email, role, designation, department, salary.
+2
+System
+Backend creates Supabase Auth account with default password Attendx@123 and 
+email_confirm
+: true.
+3
+System
+Auth trigger auto-inserts a row in the users table. 
+must_reset_password
+ = true is set.
+4
+Admin / CEO
+HR communicates default credentials to the employee.
+5
+Employee
+Employee opens /login, enters default credentials.
+6
+System
+Backend detects 
+must_reset_password
+ = true. Returns { 
+forceReset
+: true } instead of dashboard.
+7
+Employee
+Frontend redirects to Change Password screen before any other page loads.
+8
+Employee
+Employee sets a new unique password.
+9
+System
+Backend updates Supabase Auth password. Sets 
+must_reset_password
+ = false. Normal dashboard loads.
+WF-02 | Check-In Flow
+Step
+Actor
+Action
+1
+Employee
+Opens /attendance page. Browser calls 
+navigator.geolocation.getCurrentPosition
+() automatically.
+2
+System
+UI shows 'Getting your location... Verifying GPS...' animation.
+3
+System
+Haversine distance from office anchor (13.104026, 80.250346) computed. If > 100 m: show error, block.
+4
+Employee
+Front camera activates. Live video preview shown. Employee clicks Capture.
+5
+Frontend
+Image uploaded directly to ImageKit using auth params from GET /
+api
+/
+imagekit
+/auth.
+6
+Frontend
+POST /
+api
+/attendance/
+checkin
+ with JSON: { 
+photo_url
+, 
+lat
+, 
+lng
+ }.
+7
+Backend
+auth.js middleware verifies JWT (3-attempt retry). 
+requireRole
+('employee') guard confirms role.
+8
+Backend
+Checks for existing attendance row for today. Returns 409 if already checked in.
+9
+Backend
+Inserts attendance row: 
+check_in_time
+, 
+check_in_photo_url
+, 
+check_in_lat
+/
+lng
+, status: present.
+10
+Frontend
+Status badge updates to Present. Monthly totals refresh live.
+WF-03 | Check-Out & Hours Calculation
+Step
+Actor
+Action
+1
+Employee
+Clicks Check Out. GPS re-acquired and Haversine check repeated.
+2
+Frontend
+Image uploaded to ImageKit. CDN URL received.
+3
+Frontend
+POST /
+api
+/attendance/checkout with JSON: { 
+photo_url
+, 
+lat
+, 
+lng
+ }.
+4
+Backend
+Confirms attendance row exists for today and 
+check_out_time
+ IS NULL.
+5
+Backend
+Fetches all breaks for the attendance record. Sums total 
+break_minutes
+.
+6
+Backend
+hoursService.js: deductible = MAX(0, 
+break_minutes
+ - 80). net = raw - deductible/60. normal = MIN(net, 9). overtime = MAX(0, net - 9).
+7
+Backend
+Writes 
+check_out_time
+, 
+check_out_photo_url
+, GPS coords, and all four hour columns explicitly to DB.
+8
+Frontend
+Shows hours summary and completion message. Monthly totals update live.
+WF-04 | Break Flow
+Step
+Actor
+Action
+1
+Employee
+Clicks Take Break. POST /
+api
+/attendance/break/start. Backend inserts breaks row: 
+break_start
+ = now().
+2
+Frontend
+Status badge changes to On Break (orange).
+3
+Employee
+Clicks Resume Work. POST /
+api
+/attendance/break/end.
+4
+Backend
+Sets 
+break_end
+ = now() on the open breaks row.
+5
+System
+No trigger fires. Hours will be recalculated at checkout by hoursService.js.
+6
+Frontend
+Status returns to Present.
+WF-05 | Leave Application & Approval
+Step
+Actor
+Action
+1
+Employee
+Opens /leaves. Clicks Apply for Leave. Selects type, date range, enters reason.
+2
+System
+Frontend auto-calculates working days (Mon-Fri) in the selected range.
+3
+System
+POST /
+api
+/leaves sent. Backend validates dates and checks remaining leave balance.
+4
+Backend
+Inserts leave row with status = pending.
+5
+Backend
+Creates notifications for all Admin and CEO users.
+6
+System
+Supabase Realtime delivers notification to Admin and CEO instantly.
+7
+CEO
+Opens /leaves. Sees pending card with Approve / Reject buttons.
+8
+CEO
+Clicks Approve or Reject.
+9
+Backend
+requireRole
+('
+ceo
+') guard fires — 403 if not CEO.
+10
+Backend
+Updates leave: status + 
+reviewed_by
+ + 
+reviewed_at
+ in a single UPDATE call.
+11
+Backend
+If Paid Leave approved: increments 
+users.paid_leaves_used
+ atomically via 
+increment_paid_leaves_used
+() RPC.
+12
+Backend
+Creates notification for employee. Supabase Realtime delivers instantly.
+WF-06 | Task & Extension Flow
+Step
+Actor
+Action
+1
+Admin / CEO
+Creates task: assigns to employee, sets priority, deadline, description.
+2
+System
+POST /
+api
+/tasks. Backend validates 
+assigned_to
+. Inserts task. Notifies assigned employee.
+3
+Employee
+Views task in /tasks. Updates status to 
+in_progress
+, then completed.
+4
+Employee
+If deadline cannot be met, clicks Request Extension. Provides 
+requested_deadline
+ and reason.
+5
+Backend
+POST /
+api
+/tasks/:id/extend. Validates no pending extension exists. Sets 
+ext_status
+ = pending.
+6
+CEO
+Reviews extension request. Clicks Approve or Reject with reason.
+7
+Backend
+PATCH /
+api
+/tasks/:id/extension-approval. 
+requireRole
+('
+ceo
+') guard fires. Updates 
+ext
+_* columns and deadline if approved.
+8
+System
+Employee notified of extension decision via Realtime.
+WF-07 | Screenshot Surveillance
+Step
+Actor
+Action
+1
+Employee
+Grants screen recording permission on login.
+2
+System
+Frontend sets random timer: 30-60 minutes.
+3
+System
+Timer fires. Frontend captures a frame from the screen.
+4
+Frontend
+Frame uploaded directly to ImageKit. CDN URL received.
+5
+Frontend
+POST /
+api
+/screenshots with JSON: { 
+url
+, 
+taken_at
+ }.
+6
+Backend
+Validates employee is currently checked in and not yet checked out. Blocks save otherwise.
+7
+Backend
+Inserts screenshot row. 
+attendance_id
+ linked to today's record.
+8
+System (
+cron
+)
+deleteOldScreenshots.js runs nightly. Deletes rows older than 90 days and corresponding ImageKit files.
+WF-08 | Group Chat Flow
+Step
+Actor
+Action
+1
+User
+Opens /chat. Frontend fetches GET /
+api
+/chat/
+messages?page
+=1&limit=50 (paginated history).
+2
+System
+Messages grouped by date with dividers. Auto-scrolled to bottom.
+3
+System
+Frontend subscribes to Supabase Realtime channel on messages table INSERT events.
+4
+User
+Types message. Presses Enter. POST /
+api
+/chat/messages { text }.
+5
+System
+Supabase Realtime broadcasts INSERT to all connected clients. No polling needed.
+6
+User
+DELETE /
+api
+/chat/messages/:id sets 
+is_deleted
+ = true. Admin/CEO can delete any message.
+PART V — DEPLOYMENT & EVALUATION
+12. Deployment Requirements
+Layer
+Platform
+Notes
+Frontend (React)
+Vercel
+vercel.json
+ included for SPA route rewrites. Connect GitHub for CI/CD.
+Backend (Node.js)
+Render 
+Free tier available. Set start command: node 
+src
+/server.js. Connect GitHub for CI/CD.
+Database
+Supabase
+Run 
+ATTENDX_DATABASE.sql
+ + 
+ATTENDX_RPC.sql
+ in SQL Editor. Enable Realtime on messages + notifications tables.
+Photo Storage
+ImageKit
+Free tier. Configure bucket. Keys in backend .env. Frontend uploads directly using auth params from /
+api
+/
+imagekit
+/auth.
+12.1 Environment Variables
+Frontend (.env)
+REACT_APP_API_URL=https://<your-backend>.onrender.com REACT_APP_SUPABASE_URL=https://your-project.supabase.co REACT_APP_SUPABASE_ANON_KEY=
+your_anon_key
+Backend (.env)
+SUPABASE_URL=https://your-project.supabase.co SUPABASE_SERVICE_ROLE_KEY=
+your_service_role_key
+  # NEVER expose to frontend SUPABASE_ANON_KEY=
+your_anon_key
+ IMAGEKIT_PUBLIC_KEY=
+your_imagekit_public_key
+ IMAGEKIT_PRIVATE_KEY=
+your_imagekit_private_key
+ IMAGEKIT_URL_ENDPOINT=https://ik.imagekit.io/your_id 
+FRONTEND_URL=https://<your-frontend>.vercel.app
+13. Evaluation Criteria
+Criterion
+Weight
+Description
+GPS + Photo Check-In
+Core
+Automatic GPS acquisition + front-camera selfie. Frontend direct upload to ImageKit.
+GPS + Photo Check-Out
+Core
+Same GPS + selfie requirement at check-out.
+Hours Calculation
+Core
+Correct split: 80-min break allowance, Normal (cap 9 h/day) and Overtime. Real-time totals.
+Employee Dashboard
+Core
+Sidebar with Normal / Overtime / Total. Daily cards with photos.
+Admin Dashboard
+Core
+All employees, daily cards, in/out photos, hour breakdowns.
+Real-Time Updates
+Core
+Dashboard updates live on check-in/out events. No page reload.
+Task Management
+Core
+Create, assign, complete, extension request and approval flow.
+Screenshot Surveillance
+Core
+Random captures during shift, admin-only viewer, 90-day cleanup.
+Frontend Design
+Core
+Layout, colour palette, typography, animations, overall polish.
+Live Deployment
+Core
+Public URL accessible from any device. Local-only = disqualified.
+Code Quality
+Core
+Clean React components, Context API state, structured backend routes.
+Next.js SSR
+Bonus
+SSR routing via Next.js = positive bonus points.
+Three.js / Animation
+Bonus
+Creative 3D or animated visual element = positive bonus points.
+PART VI — POST-v1.0 UPDATES & CHANGES
+This section documents all changes made to 
+AttendX
+ after the initial v1.0 SRS delivery. These updates reflect the current production state of the system (v2.0).
+U-01  Photo Upload Architecture — Multer Removed
+The original SRS specified 
+multer
+ for multipart/form-data photo uploads sent to the backend. This architecture has been replaced entirely.
+Old approach (v1.0):
+Frontend captured photo and sent it as multipart/form-data to the backend.
+Backend used 
+multer
+ to parse the upload, then forwarded the file buffer to ImageKit.
+multer
+ was a dependency in 
+package.json
+.
+New approach (v2.0):
+Frontend requests ImageKit authentication parameters from GET /
+api
+/
+imagekit
+/auth.
+Frontend uploads the photo file directly to ImageKit from the browser.
+Frontend receives the CDN URL from ImageKit and sends only { 
+photo_url
+ } in a JSON body to the attendance/profile endpoint.
+Backend stores the URL string. No file handling, no 
+multer
+, no multipart requests to backend.
+multer
+ has been removed from 
+package.json
+ and all route/controller files.
+Affected endpoints (now accept JSON { 
+photo_url
+ } instead of multipart/form-data):
+POST /
+api
+/attendance/
+checkin
+POST /
+api
+/attendance/checkout
+PATCH /
+api
+/users/me/profile-photo
+U-02  Hours Calculation — No GENERATED Columns
+The original SRS specified PostgreSQL GENERATED ALWAYS AS columns for 
+normal_hours
+, 
+overtime_hours
+, 
+total_hours
+, and 
+raw_hours
+, with a DB trigger on the breaks table to sync 
+break_minutes
+. This approach has been replaced.
+Old approach (v1.0):
+Hour columns were GENERATED columns — computed by PostgreSQL automatically.
+A Postgres trigger (
+trg_sync_break_minutes
+) fired on 
+break_end
+ to update 
+attendance.break_minutes
+.
+Application code could not write to these columns.
+New approach (v2.0):
+All four hour columns (
+raw_hours
+, 
+normal_hours
+, 
+overtime_hours
+, 
+total_hours
+) are plain writable NUMERIC columns.
+A new service, hoursService.js, performs all calculations at checkout time in Node.js.
+hoursService
+ fetches all completed breaks for the attendance record, sums 
+break_minutes
+, applies the 80-minute free allowance, then calculates and writes all four columns explicitly.
+No DB triggers for hours or breaks. No GENERATED columns in the schema.
+Break allowance rule (new in v2.0):
+The first 80 minutes of daily breaks are free — they count as working time.
+Only break time beyond 80 minutes is deducted from working hours.
+attendance.break_allowance_minutes
+ column (default 80) stores the allowance, allowing per-employee customisation in future.
+U-03  Task Management Module (New)
+A full task management module was added, not present in v1.0.
+Features:
+Admin and CEO can create tasks and assign to any employee.
+Employees can create tasks for themselves only.
+Priority levels: Low, Medium, High.
+Status lifecycle: pending -> 
+in_progress
+ -> completed.
+Deadline tracking with 
+completed_at
+ timestamp.
+Deadline Extension Requests:
+Employees can request a deadline extension with a proposed new deadline and reason.
+One pending extension per task enforced in controller logic.
+CEO reviews and approves or rejects with a reason.
+Extension data stored in 
+ext
+_* columns directly on the tasks table (
+ext_status
+, 
+ext_reason
+, 
+requested_deadline
+, 
+ext_reviewed_by
+, 
+ext_reviewed_at
+).
+New files added:
+routes/taskRoutes.js
+controllers/taskController.js
+pages/TasksPage.js (frontend)
+U-04  Screenshot Surveillance Module (New)
+A passive employee monitoring feature was added, not present in v1.0.
+Behaviour:
+Employees grant screen recording permission at login.
+Random screenshots captured every 30-60 minutes during an active shift.
+Frontend uploads frame directly to ImageKit; sends URL to POST /
+api
+/screenshots.
+Backend rejects saves if employee is not actively checked in.
+Screenshots automatically purged after 90 days by deleteOldScreenshots.js 
+cron
+ job.
+Admin and CEO can view screenshots per employee and date via /screenshots.
+New files added:
+routes/screenshotRoutes.js
+controllers/screenshotController.js
+jobs/deleteOldScreenshots.js
+pages/ScreenshotsPage.js (frontend)
+U-0
+5
+  ImageKit Route (New)
+A dedicated route was added to generate ImageKit authentication parameters for frontend direct uploads.
+GET /
+api
+/
+imagekit
+/auth — returns { token, expire, signature } for the frontend to use when uploading directly.
+Requires authentication. Uses IMAGEKIT_PRIVATE_KEY from backend .env.
+New files: routes/imagekitRoutes.js, referenced from server.js.
+U-0
+6
+  Leave Type Expansion
+The leave system was expanded from the v1.0 design.
+Leave types now available:
+Paid Leave — deducts from 
+paid_leaves_used
+ (annual balance: 
+paid_leaves_total
+, default 15).
+Sick Leave — no balance deduction; hours not earned; must be made up.
+Casual Leave — no balance deduction.
+Emergency Leave — no balance deduction.
+Schema changes:
+users table: 
+total_leaves
+ renamed to 
+paid_leaves_total
+; 
+leaves_used
+ renamed to 
+paid_leaves_used
+.
+leaves table: type column uses updated 
+enum
+ values.
+DB function: 
+increment_paid_leaves_used
+(
+p_user_id
+, 
+p_days
+) — SECURITY DEFINER RPC, called only for Paid Leave approvals.
+U-0
+7
+  Login Bootstrap Payload
+The login response was enhanced to support immediate dashboard render without additional API calls.
+New login response structure:
+{   
+access_token
+,   
+refresh_token
+,   user,   bootstrap: {     
+today_attendance
+,     
+monthly_summary
+,     
+unread_notifs
+,     
+pending_leaves
+,     month   } }
+Frontend uses bootstrap data to render the dashboard instantly on login without waiting for separate API calls.
+U-0
+8
+  Auth Middleware — Retry Logic
+Auth middleware was hardened to handle Supabase connection pool replication lag that occurs immediately after account creation.
+auth.js now uses .
+maybeSingle
+() instead of .single() to avoid throwing on missing rows.
+Implements a 3-attempt retry loop with 300 
+ms
+ delay between attempts.
+Returns { expired: true } in the 401 response when the JWT token has expired, allowing the frontend to distinguish expiry from other auth failures.
+U-
+09
+  
+Timezone
+ Standardisation
+All server-side date evaluation was standardised to Asia/Kolkata (IST).
+Method: 
+Intl.DateTimeFormat
+('
+en
+-CA', { 
+timeZone
+: 'Asia/Kolkata' }).format(new Date())
+Applied consistently in: attendanceController.js, screenshotController.js, dashboardController.js, authController.js, markAbsent.js, deleteOldScreenshots.js, leaveController.js.
+Ensures attendance dates, absence marking, and screenshot timestamps are always evaluated in IST regardless of server location.
+U-1
+0
+  Notification Type Expansion
+The notifications system was expanded to include task-related notifications.
+New notification type added: task.
+Triggers: task assigned to employee; task extension approved or rejected.
+notif_type
+ 
+enum
+ updated in DB: leave | leave-update | attendance-alert | system | task.
+U-1
+1
+  User Profile Enhancements
+The users table was extended with additional profile fields.
+New Field
+Type
+Description
+Phone
+text
+Employee phone number
+join_date
+date
+Date the employee joined
+avatar_initials
+text
+Auto-generated initials for avatar display
+profile_photo_url
+text
+CDN URL of employee profile photo (uploaded directly to ImageKit)
+New endpoint: PATCH /
+api
+/users/me/profile-photo — accepts JSON { 
+photo_url
+ } to update profile photo.
+U-1
+2
+  Dependency Changes
+Change
+Package
+Reason
+REMOVED
+multer
+Replaced by frontend direct upload to ImageKit. No file handling needed on backend.
+U-1
+3
+  Office GPS Coordinates
+Office GPS anchor coordinates were finalised and hardcoded in attendanceController.js:
+OFFICE_LAT = 13.104026 OFFICE_LNG = 80.250346
+The v1.0 SRS noted these were 'to be obtained from Google Maps'. They are now fixed in the codebase.
+14. Glossary
+Term
+Definition
+GPS
+Global Positioning System — satellite-based location via browser Geolocation API.
+Geofence
+Virtual 100-metre perimeter around the office. Only employees within it may check in/out.
+Haversine Formula
+Calculates great-circle distance between two GPS coordinates on the Earth's surface.
+JWT
+JSON Web Token — compact token for stateless auth between frontend and backend.
+hoursService.js
+Node.js service that calculates 
+raw_hours
+, 
+normal_hours
+, 
+overtime_hours
+, 
+total_hours
+ at checkout using the 80-minute break allowance rule.
+Normal Hours
+Working hours capped at 9 h/day after break deduction. Count toward the 180 h monthly target.
+Overtime
+Working hours beyond 9 h in a single day. Tracked and displayed separately.
+Break Allowance
+The first 80 minutes of daily breaks that are counted as working time (not deducted).
+SPA
+Single Page Application — the React frontend loads once and updates the UI without full reloads.
+RLS
+Row Level Security — Postgres / Supabase feature that enforces access policies at the database layer.
+AppContext
+Global React Context storing auth, attendance, chat, leave, notification, and task state.
+ImageKit
+Third-party CDN-based image storage and delivery platform. Frontend uploads directly; DB records only the URL.
+Supabase Realtime
+Supabase feature that pushes database changes to subscribed frontend clients instantly, without polling.
+service_role
+ key
+Supabase secret key used server-side that bypasses all RLS policies. Must never be sent to the frontend.
+Bootstrap payload
+Data object returned with the login response containing today's attendance, monthly summary, unread notifications, and pending leaves for immediate dashboard render.
+Soft Delete
+Setting 
+is_active
+ = false (users) or 
+is_deleted
+ = true (messages) rather than removing the row permanently.
+ext
+_* columns
+Task table columns (
+ext_status
+, 
+ext_reason
+, 
+requested_deadline
+, 
+ext_reviewed_by
+, 
+ext_reviewed_at
+) that store deadline extension request data within the tasks row.
+IST
+Indian Standard Time (Asia/Kolkata, UTC+5:30). All server-side date logic uses this 
+timezone
+.
+PART V
+II
+ — 
+Bugs and Issues
+Reset password page
+Forgot password function not working
+Logs out while in the app after some time
+Group chat messages issue (unable to send messages sometime)
+PART VII
+I
+ — 
+Additional Requirements
+ 
+Password change pages
+Add tag option for group chat so people can be tagged and alerted
+Enable work from home capabilities
+While assigning a particular task enable an option to assign a single task to multiple people

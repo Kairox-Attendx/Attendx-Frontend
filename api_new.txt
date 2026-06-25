@@ -1,0 +1,611 @@
+Attendx Api Endpoints, Req, Res And Description
+1. Attendance Endpoints (/
+api
+/attendance)
+POST /
+api
+/attendance/
+checkin
+Request Body:
+ { "
+lat
+": 13.104, "
+lng
+": 80.250, "
+photo_url
+": "string" }
+Response:
+ { "message": "string", "attendance": { ... } }
+Description:
+ Records an employee's daily check-in using GPS coordinates and an ImageKit photo URL. It verifies the user is within the 100m office geofence and initializes daily hours to zero.
+POST /
+api
+/attendance/checkout
+Request Body:
+ { "
+lat
+": 13.104, "
+lng
+": 80.250, "
+photo_url
+": "string" }
+Response:
+ { "message": "string", "attendance": { ... } }
+Description:
+ Finalizes the day's attendance by calculating normal and overtime hours based on the total break time taken. It also auto-closes any active breaks if the employee forgot to end them.
+POST /
+api
+/attendance/break/start
+Request Body:
+ 
+None
+Response:
+ { "message": "string", "break": { ... } }
+Description:
+ Opens a new break record for the employee's current active shift. It blocks the action if a break is already in progress or if the user has already checked out.
+POST /
+api
+/attendance/break/end
+Request Body:
+ 
+None
+Response:
+ { "message": "string", "break": { ... }, "attendance": { ... } }
+Description:
+ Closes the active break and recalculates the total break minutes for the day. If the user somehow calls this after checking out, it recalculates total working hours dynamically.
+GET /
+api
+/attendance/today
+Request Body:
+ 
+None
+Response:
+ { "attendance": { "
+break_start_time
+": "date", "
+break_end_time
+": "date", ... } }
+Description:
+ Fetches the logged-in user's attendance record and active break status for the current day. This surfaces active start and end times for the frontend UI.
+GET /
+api
+/attendance/summary
+Request Body:
+ 
+None
+ (Query Params: ?month=YYYY-MM, ?
+user_id
+=
+uuid
+)
+Response:
+ { "month": "string", "summary": { "
+normal_hours
+": 0, "
+overtime_hours
+": 0, ... } }
+Description:
+ Retrieves a summary of a user's attendance statistics for a specific month. It sums up normal hours, overtime hours, and total hours directly from the database records.
+GET /
+api
+/attendance/history
+Request Body:
+ 
+None
+ (Query Params: ?month=YYYY-MM, ?page=1, ?limit=31)
+Response:
+ { "records": [ ... ], "total": 0, "page": 1, "limit": 31 }
+Description:
+ Provides paginated historical attendance records for the logged-in user within a specific month. Records are sorted in descending order by date.
+GET /
+api
+/attendance/all
+Request Body:
+ 
+None
+Response:
+ { "employees": [ { "id": "
+uuid
+", "today": { ... } } ] }
+Description:
+ Fetches a list of all active employees alongside their attendance status for the current day. Admin/CEO users utilize this to view team-wide daily attendance.
+GET /
+api
+/attendance/report
+Request Body:
+ 
+None
+ (Query Params: ?month=YYYY-MM, ?
+user_id
+=
+uuid
+)
+Response:
+ { "records": [ ... ], "month": "string" }
+Description:
+ Generates a detailed attendance report for a given month, optionally filtered by a specific user. It joins user profile data alongside the attendance metrics for easy exporting.
+PATCH /
+api
+/attendance/:id
+Request Body:
+ { "
+check_in_time
+": "date", "
+check_out_time
+": "date", "status": "string" }
+Response:
+ { "attendance": { ... } }
+Description:
+ Allows an Admin or CEO to manually override an employee's check-in or check-out times. The backend automatically recalculates all working hours when these times are modified.
+2. Authentication Endpoints (/
+api
+/auth)
+POST /
+api
+/auth/login
+Request Body:
+ { "email": "string", "password": "string" }
+Response:
+ { "
+access_token
+": "string", "
+refresh_token
+": "string", "user": { ... }, "bootstrap": { ... } }
+Description:
+ Authenticates the user and pre-loads all dashboard data (attendance, notifications, leaves) to ensure a fast first render. It redirects to a reset flow if it's the user's first login.
+POST /
+api
+/auth/logout
+Request Body:
+ 
+None
+Response:
+ { "message": "string" }
+Description:
+ Invalidates the user's current session on the server side using Supabase auth. It ensures the user is securely logged out of the application.
+GET /
+api
+/auth/me
+Request Body:
+ 
+None
+Response:
+ { "user": { ... } }
+Description:
+ Returns the fully authenticated profile object for the currently logged-in user. It relies on the auth middleware to verify the token validity.
+PATCH /
+api
+/auth/reset-password
+Request Body:
+ { "
+new_password
+": "string" }
+Response:
+ { "message": "string" }
+Description:
+ Allows an authenticated user to update their password. It clears the 
+must_reset_password
+ flag from their database profile upon success.
+POST /
+api
+/auth/forgot-password
+Request Body:
+ { "email": "string" }
+Response:
+ { "message": "string" }
+Description:
+ Triggers an email containing a password recovery link via Supabase. To prevent email enumeration attacks, it always returns a generic success message regardless of email existence.
+POST /
+api
+/auth/confirm-reset
+Request Body:
+ { "
+access_token
+": "string", "
+new_password
+": "string" }
+Response:
+ { "message": "string" }
+Description:
+ Processes a password reset request after a user clicks the email recovery link. It verifies the access token in the URL and securely updates the user's password.
+3. Chat Endpoints (/
+api
+/chat)
+GET /
+api
+/chat/messages
+Request Body:
+ 
+None
+ (Query Params: ?page=1, ?limit=50)
+Response:
+ { "messages": [ ... ], "total": 0, "page": 1, "limit": 50 }
+Description:
+ Retrieves paginated messages for the company-wide chat, ordered by newest first. It automatically scrubs the text content of any soft-deleted messages for security.
+POST /
+api
+/chat/messages
+Request Body:
+ { "text": "string" }
+Response:
+ { "message": { ... } }
+Description:
+ Sends a new chat message to the global database on behalf of the authenticated user. It automatically trims whitespace from the input before insertion.
+DELETE /
+api
+/chat/messages/:id
+Request Body:
+ 
+None
+Response:
+ { "message": "string" }
+Description:
+ Soft-deletes a specific message by setting its 
+is_deleted
+ flag to true. Employees can only delete their own messages, while Admins/CEOs can delete any.
+4. Dashboard Endpoints (/
+api
+/dashboard)
+GET /
+api
+/dashboard/me
+Request Body:
+ 
+None
+ (Query Params: ?month=YYYY-MM)
+Response:
+ { "user": { ... }, "
+month_summary
+": { ... }, "today": { ... }, "
+pending_leaves
+": 0, "
+unread_notifs
+": 0 }
+Description:
+ Aggregates a personalized dashboard view for an employee, summarizing their monthly hours, today's attendance, pending leaves, and unread notifications in one payload.
+GET /
+api
+/dashboard/overview
+Request Body:
+ 
+None
+ (Query Params: ?month=YYYY-MM)
+Response:
+ { "today": { "
+total_employees
+": 0, "present": 0, "absent": 0 }, "
+pending_leaves
+": 0, "
+month_totals
+": { ... } }
+Description:
+ Compiles a high-level overview for management, comparing total employees against today's present and absent counts. It aggregates company-wide monthly working hours as well.
+5. ImageKit Endpoints (/
+api
+/
+imagekit
+)
+GET /
+api
+/
+imagekit
+/auth
+Request Body:
+ 
+None
+Response:
+ { "token": "string", "expire": 1234567890, "signature": "string" }
+Description:
+ Generates signed authentication credentials for the frontend ImageKit SDK. This enables secure, direct-to-CDN photo uploads without routing heavy files through the backend.
+6. Leave Endpoints (/
+api
+/leaves)
+POST /
+api
+/leaves
+Request Body:
+ { "type": "Paid Leave", "
+from_date
+": "YYYY-MM-DD", "
+to_date
+": "YYYY-MM-DD", "reason": "string" }
+Response:
+ { "message": "string", "leave": { ... } }
+Description:
+ Submits a new leave request, validating the type and ensuring dates fall on Mon-Fri working days. It enforces annual paid leave limits and alerts management.
+GET /
+api
+/leaves
+Request Body:
+ 
+None
+ (Query Params: ?status=pending)
+Response:
+ { "leaves": [ ... ] }
+Description:
+ Lists all leave requests, optionally filtered by status. Employees will only see their own requests, whereas Admins/CEOs see everyone's.
+GET /
+api
+/leaves/:id
+Request Body:
+ 
+None
+Response:
+ { "leave": { ... } }
+Description:
+ Fetches the full details of a specific leave request. Security rules ensure employees can only view records belonging to them.
+PATCH /
+api
+/leaves/:id/approve
+Request Body:
+ 
+None
+Response:
+ { "message": "string", "leave": { ... } }
+Description:
+ Allows an Admin or CEO to approve a pending leave request. If it is a "Paid Leave," it increments the employee's used balance via a database RPC.
+PATCH /
+api
+/leaves/:id/reject
+Request Body:
+ 
+None
+Response:
+ { "message": "string", "leave": { ... } }
+Description:
+ Allows an Admin or CEO to reject a pending leave request. It notifies the employee of the rejection and leaves their paid balances untouched.
+DELETE /
+api
+/leaves/:id
+Request Body:
+ 
+None
+Response:
+ { "message": "string" }
+Description:
+ Allows an employee to cancel their own leave request, completely removing it from the database. This action is restricted to requests that are still "pending".
+7. Notification Endpoints (/
+api
+/notifications)
+GET /
+api
+/notifications
+Request Body:
+ 
+None
+Response:
+ { "notifications": [ ... ], "
+unread_count
+": 0 }
+Description:
+ Fetches the 50 most recent notifications for the authenticated user. It also returns a count of how many are currently marked as unread.
+PATCH /
+api
+/notifications/read-all
+Request Body:
+ 
+None
+Response:
+ { "message": "string" }
+Description:
+ Marks all unread notifications belonging to the authenticated user as read in a single batch operation.
+PATCH /
+api
+/notifications/:id/read
+Request Body:
+ 
+None
+Response:
+ { "message": "string" }
+Description:
+ Marks a single, specific notification as read. It enforces ownership so a user can only alter their own notifications.
+8. Screenshot Endpoints (/
+api
+/screenshots)
+POST /
+api
+/screenshots
+Request Body:
+ { "
+url
+": "string", "
+taken_at
+": "date" }
+Response:
+ { "message": "string", "id": "
+uuid
+", "
+taken_at
+": "date" }
+Description:
+ Saves a screenshot CDN URL to the database after the frontend uploads it. It enforces rules preventing screenshot tracking if the user is not checked in or already checked out.
+GET /
+api
+/screenshots
+Request Body:
+ 
+None
+ (Query Params: ?
+user_id
+=
+uuid&date
+=YYYY-MM-DD)
+Response:
+ { "screenshots": [ ... ], "count": 0, "
+user_id
+": "
+uuid
+", "date": "string" }
+Description:
+ Allows management to view all chronological screenshots taken for a specific employee on a specific day.
+GET /
+api
+/screenshots/summary
+Request Body:
+ 
+None
+ (Query Params: ?date=YYYY-MM-DD)
+Response:
+ { "date": "string", "counts": { "
+user_id
+": 15 } }
+Description:
+ Fetches a summary count of how many screenshots exist per employee for a given day. This data powers the screenshot badges in the 
+Admin
+ attendance panel.
+9. Task Endpoints (/
+api
+/tasks)
+POST /
+api
+/tasks
+Request Body:
+ { "title": "string", "description": "string", "deadline": "date", "priority": "Medium", "
+assigned_to
+": "
+uuid
+" }
+Response:
+ { "message": "string", "task": { ... } }
+Description:
+ Creates a new task. Admins can assign tasks to any employee (triggering a notification), whereas employees can only create self-assigned tasks.
+GET /
+api
+/tasks
+Request Body:
+ 
+None
+ (Query Params: ?status=pending, ?priority=High)
+Response:
+ { "tasks": [ ... ] }
+Description:
+ Retrieves a list of tasks. Employees see only tasks they created or were assigned, while Admins/CEOs see everything.
+GET /
+api
+/tasks/:id
+Request Body:
+ 
+None
+Response:
+ { "task": { ... } }
+Description:
+ Fetches the full details of a specific task, including the assigned user and the creator's information.
+PATCH /
+api
+/tasks/:id
+Request Body:
+ { "title": "string", "deadline": "date", "priority": "High" }
+Response:
+ { "message": "string", "task": { ... } }
+Description:
+ Updates an existing task. Admins can edit any field, whereas employees can only edit basic fields on tasks they created for themselves.
+DELETE /
+api
+/tasks/:id
+Request Body:
+ 
+None
+Response:
+ { "message": "string" }
+Description:
+ Deletes a task entirely. Admins can delete any task, but employees are restricted to deleting only their self-created tasks.
+PATCH /
+api
+/tasks/:id/complete
+Request Body:
+ 
+None
+Response:
+ { "message": "string", "task": { ... } }
+Description:
+ Marks an assigned task as completed. If the task was assigned by someone else, it triggers a notification back to the original creator.
+POST /
+api
+/tasks/:id/extend
+Request Body:
+ { "
+ext_reason
+": "string", "
+requested_deadline
+": "date" }
+Response:
+ { "message": "string", "task": { ... } }
+Description:
+ Submits a deadline extension request for a task. This marks the extension status as pending and alerts management for approval.
+PATCH /
+api
+/tasks/:id/extension-approval
+Request Body:
+ { "
+ext_status
+": "approved" } (or "rejected")
+Response:
+ { "message": "string", "task": { ... } }
+Description:
+ Approves or rejects a pending deadline extension request. If approved, the task's official deadline is updated to match the requested date.
+10. User Endpoints (/
+api
+/users)
+GET /
+api
+/users
+Request Body:
+ 
+None
+Response:
+ { "users": [ ... ] }
+Description:
+ Retrieves a list of all active user profiles within the system. It orders the profiles alphabetically by name.
+POST /
+api
+/users
+Request Body:
+ { "name": "string", "email": "string", "role": "employee", "designation": "string", "
+paid_leaves_total
+": 15 }
+Response:
+ { "message": "string", "user": { ... } }
+Description:
+ Registers a new user via Supabase Auth and generates their profile. It forces the new employee to reset their default password upon their first login.
+GET /
+api
+/users/:id
+Request Body:
+ 
+None
+Response:
+ { "user": { ... } }
+Description:
+ Fetches the detailed profile of a specific user. It hides sensitive information like monthly salary when regular employees view their peers.
+PUT /
+api
+/users/:id
+Request Body:
+ { "phone": "string", "designation": "string" }
+Response:
+ { "user": { ... } }
+Description:
+ Updates a user profile. Admins can alter any field, while employees are heavily restricted to updating basic profile fields for themselves.
+DELETE /
+api
+/users/:id
+Request Body:
+ 
+None
+Response:
+ { "message": "string" }
+Description:
+ Soft-deletes a user account by marking it as inactive and deleting their active Supabase sessions. It preserves all historical attendance data.
+PATCH /
+api
+/users/me/profile-photo
+Request Body:
+ { "
+photo_url
+": "string" }
+Response:
+ { "message": "string", "
+profile_photo_url
+": "string", "user": { ... } }
+Description:
+ Saves an updated profile photo CDN URL to the user's database record. This is called after the frontend successfully uploads the raw image to ImageKit.
